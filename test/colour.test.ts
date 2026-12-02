@@ -2,7 +2,7 @@
 // slider's track draws it and read back through darktable UCS.
 
 import { describe, expect, it } from "vitest";
-import { PICK_BAG, rgbToRybDeg, rybDegToSrgb } from "../src/colour";
+import { PICK_BAG, hasHue, rgbToRybDeg, rybDegToSrgb } from "../src/colour";
 import { effectActive, hueToSrgb, rybToUcs } from "../src/harmony";
 import { SMOOTH_KEY, readParams } from "../src/params";
 
@@ -32,6 +32,20 @@ describe("rgbToRybDeg", () => {
   it("keeps the fallback for a neutral, which has no hue", () => {
     expect(rgbToRybDeg([0.5, 0.5, 0.5], 123)).toBe(123);
     expect(rgbToRybDeg([0, 0, 0], 77)).toBe(77);
+  });
+});
+
+describe("hasHue", () => {
+  it("is false for a grey or a dark near-neutral, true for a saturated colour", () => {
+    expect(hasHue([0.5, 0.5, 0.5])).toBe(false);
+    expect(hasHue([33 / 255, 30 / 255, 25 / 255])).toBe(false);
+    expect(hasHue([54 / 255, 86 / 255, 137 / 255])).toBe(true);
+  });
+
+  it("agrees with rgbToRybDeg on which colours keep the fallback", () => {
+    for (const rgb of [[0.2, 0.2, 0.21], [0.13, 0.12, 0.1], [0.21, 0.34, 0.54], [0.9, 0.1, 0.1]] as const) {
+      expect(rgbToRybDeg(rgb, -1) !== -1).toBe(hasHue(rgb));
+    }
   });
 });
 

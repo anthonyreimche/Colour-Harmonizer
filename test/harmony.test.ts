@@ -22,6 +22,7 @@ import {
   pixelCorrection,
   rotationOf,
   rybToUcs,
+  rybToUcsExact,
   scoreHarmony,
   sectorAngles,
   swatchColor,
@@ -161,6 +162,28 @@ describe("harmony nodes", () => {
     expect(rot).toBeGreaterThanOrEqual(0);
     expect(rot).toBeLessThan(360);
     expect(hueClose(rybToUcs(rot / 360), harmonyNodes(p).nodes[0], 1e-9)).toBe(true);
+  });
+});
+
+describe("rybToUcsExact", () => {
+  it("inverts ucsToRyb, so a typed RYB hue comes back as itself", () => {
+    const lost: number[] = [];
+    for (let q = 0; q < 360 * 4; q++) {
+      const deg = q / 4;
+      const back = ucsToRyb(rybToUcsExact(deg / 360)) * 360;
+      let d = Math.abs(back - deg);
+      if (d > 180) d = 360 - d;
+      if (d > 1e-6) lost.push(deg);
+    }
+    expect(lost).toEqual([]);
+  });
+
+  it("wraps turns outside the wheel and stays within a LUT step of the lookup inverse", () => {
+    expect(rybToUcsExact(1.25)).toBeCloseTo(rybToUcsExact(0.25), 12);
+    expect(rybToUcsExact(-0.75)).toBeCloseTo(rybToUcsExact(0.25), 12);
+    for (let d = 0; d < 360; d += 7) {
+      expect(hueClose(rybToUcsExact(d / 360), rybToUcs(d / 360), 2 / 720)).toBe(true);
+    }
   });
 });
 

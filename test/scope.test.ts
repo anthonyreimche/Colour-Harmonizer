@@ -25,6 +25,7 @@ import {
   hueRingColors,
   plotAngle,
   polarToPoint,
+  densityLiftTarget,
   sameDensity,
   scopePoint,
   wheelStep,
@@ -196,14 +197,29 @@ describe("density layer reuse", () => {
 
   it("reuses a layer only for the sample, scale and size it was built from", () => {
     const sample = sampleOf();
-    const built = { sample, scale: "log" as const, sizePx: 480 };
-    expect(sameDensity(built, { sample, scale: "log", sizePx: 480 })).toBe(true);
-    expect(sameDensity(built, { sample, scale: "linear", sizePx: 480 })).toBe(false);
-    expect(sameDensity(built, { sample, scale: "log", sizePx: 360 })).toBe(false);
+    const built = { sample, scale: "log" as const, sizePx: 480, lift: 1 };
+    expect(sameDensity(built, { sample, scale: "log", sizePx: 480, lift: 1 })).toBe(true);
+    expect(sameDensity(built, { sample, scale: "linear", sizePx: 480, lift: 1 })).toBe(false);
+    expect(sameDensity(built, { sample, scale: "log", sizePx: 360, lift: 1 })).toBe(false);
+    expect(sameDensity(built, { sample, scale: "log", sizePx: 480, lift: 0 })).toBe(false);
   });
 
   it("rebuilds for a new frame of the same size, e.g. after a pull-strength change", () => {
-    const built = { sample: sampleOf(), scale: "log" as const, sizePx: 480 };
-    expect(sameDensity(built, { sample: sampleOf(), scale: "log", sizePx: 480 })).toBe(false);
+    const built = { sample: sampleOf(), scale: "log" as const, sizePx: 480, lift: 1 };
+    expect(sameDensity(built, { sample: sampleOf(), scale: "log", sizePx: 480, lift: 1 })).toBe(false);
+  });
+});
+
+describe("density shading", () => {
+  it("lifts dense areas toward white on a dark surface and toward black on a light one", () => {
+    expect(densityLiftTarget("theme", true)).toBe(1);
+    expect(densityLiftTarget("theme", false)).toBe(0);
+  });
+
+  it("holds the shading the person picks whatever the theme", () => {
+    for (const dark of [true, false]) {
+      expect(densityLiftTarget("lighten", dark)).toBe(1);
+      expect(densityLiftTarget("darken", dark)).toBe(0);
+    }
   });
 });

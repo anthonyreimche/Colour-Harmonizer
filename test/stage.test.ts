@@ -79,6 +79,16 @@ describe("harmonize stage", () => {
     expect(stage.mask).toEqual({ maskable: true });
   });
 
+  it("stays out of the program while nothing is pulled and every node keeps its saturation", () => {
+    expect(stage.dormantWhen).toEqual({ pullStrength: 0, nodeSat: [1, 1, 1, 1] });
+    const byKey = Object.fromEntries(stage.uniforms.map((u) => [u.key, u]));
+    for (const key of Object.keys(stage.dormantWhen ?? {})) expect(byKey[key]).toBeDefined();
+  });
+
+  it("names the neutral protection uniform as the panel's slider does", () => {
+    expect(stage.uniforms.find((u) => u.key === "neutralProtection")?.label).toBe("neutral protection");
+  });
+
   it("has no passes and gates its block on smoothing off and a live effect", () => {
     expect(stage.passes).toBeUndefined();
     expect(stage.glsl).toMatch(/if \(smoothing <= 0\.0 && \(pullStrength > 0\.0 \|\| any\(notEqual\(nodeSat, vec4\(1\.0\)\)\)\)\)/);
@@ -112,6 +122,11 @@ describe("smooth stage", () => {
 
   it("runs again inside masks, passes and all", () => {
     expect(stage.mask).toEqual({ maskable: true });
+  });
+
+  it("stays out of the program, passes and all, while smoothing is off", () => {
+    expect(stage.dormantWhen).toEqual({ on: 0 });
+    expect(stage.uniforms.map((u) => u.key)).toContain("on");
   });
 
   it("maps corrections in one draw and blurs them in four separable à trous levels", () => {

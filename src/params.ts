@@ -5,9 +5,9 @@
 //    mostly ignores;
 //  • the values the STAGES read — the derived UCS nodes, and the smoothing
 //    stage's copy of everything its passes need.
-// The host runs a stage's prepass whenever any key under its id is non-zero,
-// which is why the smoothing stage's keys are written as zeros until smoothing
-// is on and the effect is non-trivial.
+// The smoothing stage's keys are written as zeros until smoothing is on and
+// the effect is non-trivial, so `on` is 0 at rest and the stage, passes and
+// all, stays dormant.
 
 import {
   CUSTOM_RULE,
@@ -65,6 +65,9 @@ export const HARMONIZE_UNIFORMS = [
 export type HarmonizeUniform = (typeof HARMONIZE_UNIFORMS)[number];
 export const KEY = qualify(HARMONIZE_ID, HARMONIZE_UNIFORMS);
 
+/** The keys of the params the panel edits; the rest are derived from them. */
+export const PARAM_KEYS: readonly string[] = HARMONIZE_UNIFORMS.filter((k) => k !== "nodes" && k !== "nodeCount").map((k) => KEY[k]);
+
 export const SMOOTH_UNIFORMS = [
   "nodes",
   "nodeCount",
@@ -100,20 +103,33 @@ function vec4(bag: Bag, key: string, fallback: readonly number[]): number[] {
     : [...fallback];
 }
 
+/** The panel's sliders' ranges, which a stored value is held to. */
+export const RANGE = {
+  pullStrength: [0, 1],
+  pullWidth: [0.25, 4],
+  neutralProtection: [0, 1],
+  smoothing: [0, 2],
+  nodeSat: [0, 2],
+} as const satisfies Record<string, readonly [number, number]>;
+
+const ranged = (bag: Bag, key: string, fallback: number, [lo, hi]: readonly [number, number]) =>
+  clamp(num(bag, key, fallback), lo, hi);
+
 /** The panel's params from a bag, darktable's defaults for anything missing
- *  or foreign; the rule and node count are clamped to their ranges. */
+ *  or foreign, every value clamped to its range. */
 export function readParams(bag: Bag): HarmonyParams {
   const d = DEFAULT_PARAMS;
+  const [satLo, satHi] = RANGE.nodeSat;
   return {
     rule: clamp(Math.round(num(bag, KEY.rule, d.rule)), 0, CUSTOM_RULE),
     anchorHue: num(bag, KEY.anchorHue, d.anchorHue),
     customHues: vec4(bag, KEY.customHues, d.customHues),
     customNodes: clamp(Math.round(num(bag, KEY.customNodes, d.customNodes)), MIN_CUSTOM_NODES, MAX_NODES),
-    nodeSat: vec4(bag, KEY.nodeSat, d.nodeSat),
-    pullStrength: num(bag, KEY.pullStrength, d.pullStrength),
-    pullWidth: num(bag, KEY.pullWidth, d.pullWidth),
-    neutralProtection: num(bag, KEY.neutralProtection, d.neutralProtection),
-    smoothing: num(bag, KEY.smoothing, d.smoothing),
+    nodeSat: vec4(bag, KEY.nodeSat, d.nodeSat).map((s) => clamp(s, satLo, satHi)),
+    pullStrength: ranged(bag, KEY.pullStrength, d.pullStrength, RANGE.pullStrength),
+    pullWidth: ranged(bag, KEY.pullWidth, d.pullWidth, RANGE.pullWidth),
+    neutralProtection: ranged(bag, KEY.neutralProtection, d.neutralProtection, RANGE.neutralProtection),
+    smoothing: ranged(bag, KEY.smoothing, d.smoothing, RANGE.smoothing),
   };
 }
 
@@ -160,8 +176,13 @@ export function deriveAll(p: HarmonyParams): Patch {
   return out;
 }
 
-export function resetPatch(): Patch {
-  return deriveAll(DEFAULT_PARAMS);
+/** What a stage binds for a key the bag doesn't hold: its registered default,
+ *  which is the defaults' derivation (the stages declare them so). */
+const AT_REST: Readonly<Patch> = deriveAll(DEFAULT_PARAMS);
+
+/** A key's value as the stages bind it: the bag's own, else the default. */
+export function heldValue(bag: Bag, key: string): unknown {
+  return key in bag ? bag[key] : AT_REST[key];
 }
 
 const same = (a: unknown, b: unknown): boolean =>
@@ -169,14 +190,31 @@ const same = (a: unknown, b: unknown): boolean =>
     ? a.length === b.length && a.every((x, i) => x === b[i])
     : a === b;
 
-/** A bag that carries the panel's params but stale or missing GPU values (a
- *  preset that took only some fields, an edit from a release with other
- *  derived keys) gets them re-derived. Returns the full patch to write, or
- *  null when the bag holds no harmony edit or is already consistent. */
+/** The keys of deriveAll(p) whose value differs from what `bag` binds, and
+ *  with them every panel param the bag doesn't hold yet. A History step counts
+ *  every key that changes, one the bag never held included, so writing the
+ *  whole set each time would list a single slider move as every key at once.
+ *  But a preset, and Copy settings, carry only the keys the bag holds and are
+ *  merged over the target's bag, so a param left out would keep the target's
+ *  own value; the derived keys are re-derived there from the params. */
+export function editPatch(bag: Bag, p: HarmonyParams): Patch {
+  const full = deriveAll(p);
+  const out: Patch = {};
+  for (const [key, value] of Object.entries(full)) {
+    if (!same(heldValue(bag, key), value)) out[key] = value;
+  }
+  if (Object.keys(out).length === 0) return out;
+  for (const key of PARAM_KEYS) if (!(key in bag)) out[key] = full[key];
+  return out;
+}
+
+/** A bag that carries the panel's params but stale GPU values (a preset that
+ *  took only some fields, an edit from a release with other derived keys), or
+ *  a param stored outside its range (the harmonize stage reads the bag's own
+ *  value), gets them rewritten. Returns the keys to write, or null when the
+ *  bag holds no harmony edit or is already consistent. */
 export function rederivePatch(bag: Bag): Patch | null {
-  const userKeys = HARMONIZE_UNIFORMS.filter((k) => k !== "nodes" && k !== "nodeCount").map((k) => KEY[k]);
-  if (!userKeys.some((k) => k in bag)) return null;
-  const expected = deriveAll(readParams(bag));
-  const derivedKeys = [KEY.nodes, KEY.nodeCount, ...Object.values(SMOOTH_KEY)];
-  return derivedKeys.every((k) => same(bag[k], expected[k])) ? null : expected;
+  if (!PARAM_KEYS.some((k) => k in bag)) return null;
+  const patch = editPatch(bag, readParams(bag));
+  return Object.keys(patch).length === 0 ? null : patch;
 }

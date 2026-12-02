@@ -1,18 +1,10 @@
-// The Develop panel: darktable's color harmonizer controls in its order —
-// the scope on top, then rule + Infer, anchor hue (or the custom node rows),
-// the node swatches, pull strength / width, neutral protection, smoothing,
-// and a collapsed Saturation section with one slider per node. Each hue (the
-// anchor, a custom node) is a colour field with its slider under it for fine
-// control. Sliders and fields write the bag live through deriveAll and commit
-// on release; the select and the buttons commit at once. Generic controls come from api.ui; text stays
-// selectable.
-//
 // It edits whatever useParamScope hands it: the photo's bag in the dock, a
 // mask's in the Masking panel's Adjust tab. The scope and Infer measure
 // from the whole photo, and the scope's wheel writes the photo's bag, so they
 // show only in the dock.
 
-import { PICK_BAG, rgbToRybDeg, rybDegToSrgb } from "./colour";
+import { unharmonizedSample } from "./capture";
+import { PICK_BAG, hasHue, rgbToRybDeg, rybDegToSrgb } from "./colour";
 import {
   CUSTOM_RULE,
   DEFAULT_PARAMS,
@@ -20,18 +12,20 @@ import {
   RULES,
   findMaxChroma,
   harmonyNodes,
+  hueDegrees,
   hueToSrgb,
   inferHarmony,
-  rybToUcs,
+  rotationOf,
+  rybToUcsExact,
   swatchColor,
-  switchRule,
   ucsToRyb,
   type HarmonyParams,
 } from "./harmony";
-import { deriveAll, readParams } from "./params";
+import { RANGE, editPatch, readParams } from "./params";
 import { api, h } from "./runtime";
 import { HarmonyScope } from "./ScopeView";
-import { store } from "./store";
+import { changeRule, store } from "./store";
+import { CLS } from "./styles";
 
 const HUE_STOPS = 24;
 const SAT_STOPS = 8;
@@ -74,11 +68,27 @@ function satTrackCss(hue: number): string {
   return track;
 }
 
-const DEFAULT_ANCHOR_DEG = ucsToRyb(DEFAULT_PARAMS.anchorHue) * 360;
+/** Whole degrees: the harmony rotates in them (rotationOf), the scope prints
+ *  them, and a sign and a decimal would overflow the Slider's value box under
+ *  Larger text. */
+const HUE_STEP_DEG = 1;
+
+/** The Slider prints its value as given and takes a typed one unchecked, so
+ *  a value is shown, and written, on its step and inside its range. */
+const onStep = (v: number, step: number, min: number, max: number) => {
+  const snapped = Math.round(v / step) * step;
+  const clamped = snapped < min ? min : snapped > max ? max : snapped;
+  return Number(clamped.toFixed(4));
+};
+
+const wrapDeg = (deg: number) => ((deg % 360) + 360) % 360;
+const degToUcs = (deg: number) => rybToUcsExact(wrapDeg(deg) / 360);
+
+const DEFAULT_ANCHOR_DEG = rotationOf(DEFAULT_PARAMS);
 
 export function HarmonyPanel() {
-  const { Slider, Panel } = api().components;
-  const { Button, Select, Row, Stack, ColourField, tokens } = api().ui;
+  const { Slider } = api().components;
+  const { Button, Select, Row, Stack, Section, ColourField, notify, tokens } = api().ui;
   const scope = api().develop.useParamScope();
   const inMask = scope.maskId !== null;
   const sample = store()((s) => s.sample);
@@ -89,30 +99,37 @@ export function HarmonyPanel() {
   // Slider drags outrun React's renders, so each change starts from the bag
   // the scope holds now rather than this render's snapshot.
   const live = (): HarmonyParams => readParams(scope.getParams());
-  const apply = (next: HarmonyParams) => scope.setParams(deriveAll(next));
+  const apply = (next: HarmonyParams) => {
+    const patch = editPatch(scope.getParams(), next);
+    if (Object.keys(patch).length > 0) scope.setParams(patch);
+  };
   const commit = (what: string) => scope.commit(`Colour Harmony ${what}`);
 
-  const slider = (
-    label: string,
-    value: number,
-    min: number,
-    max: number,
-    step: number,
-    defaultValue: number,
-    update: (current: HarmonyParams, v: number) => HarmonyParams,
-    trackBackground?: string,
-  ) =>
+  interface SliderSpec {
+    label: string;
+    /** The History step's name after "Colour Harmony", where the label alone
+     *  doesn't say what changed. Defaults to the label. */
+    history?: string;
+    value: number;
+    range: readonly [number, number];
+    step: number;
+    defaultValue: number;
+    update: (current: HarmonyParams, v: number) => HarmonyParams;
+    trackBackground?: string;
+  }
+
+  const slider = ({ label, history, value, range: [min, max], step, defaultValue, update, trackBackground }: SliderSpec) =>
     h(Slider, {
       key: label,
       label,
-      value,
+      value: onStep(value, step, min, max),
       min,
       max,
       step,
       defaultValue,
       trackBackground,
-      onChange: (v: number) => apply(update(live(), v)),
-      onCommit: () => commit(label.toLowerCase()),
+      onChange: (v: number) => apply(update(live(), onStep(v, step, min, max))),
+      onCommit: () => commit((history ?? label).toLowerCase()),
     });
 
   const swatch = (hue: number, key: string) =>
@@ -128,11 +145,16 @@ export function HarmonyPanel() {
       },
     });
 
-  const infer = () => {
-    const s = store().getState().sample;
+  // An inferred anchor is a whole degree; one that rotates the harmony no
+  // further than the hue already set changes nothing the photo shows.
+  const infer = async () => {
+    const s = await unharmonizedSample().catch(() => null);
     if (!s) return;
     const r = inferHarmony(s.histogram);
-    apply({ ...live(), rule: r.rule, anchorHue: r.anchor });
+    const current = live();
+    const next = { ...current, rule: r.rule, anchorHue: r.anchor };
+    if (next.rule === current.rule && rotationOf(next) === rotationOf(current)) return;
+    apply(next);
     commit("infer");
   };
 
@@ -147,7 +169,7 @@ export function HarmonyPanel() {
         ariaLabel: "Harmony rule",
         options: RULES.map((r) => ({ value: String(r.id), label: r.label })),
         onChange: (v: string) => {
-          apply(switchRule(live(), Number(v)));
+          apply(changeRule(live(), Number(v)));
           commit("rule");
         },
       }),
@@ -167,8 +189,16 @@ export function HarmonyPanel() {
         ),
   );
 
-  const hueSlider = (label: string, hue: number, defaultDeg: number, update: (current: HarmonyParams, ucs: number) => HarmonyParams) =>
-    slider(label, ucsToRyb(hue) * 360, 0, 360, 0.5, defaultDeg, (current, deg) => update(current, rybToUcs(deg / 360)), hueTrackCss());
+  const hueSlider = (label: string, shownDeg: number, defaultDeg: number, update: (current: HarmonyParams, ucs: number) => HarmonyParams) =>
+    slider({
+      label,
+      value: shownDeg,
+      range: [0, 360],
+      step: HUE_STEP_DEG,
+      defaultValue: defaultDeg,
+      update: (current, deg) => update(current, degToUcs(deg)),
+      trackBackground: hueTrackCss(),
+    });
 
   // A hue as a field over its slider. The field works in RYB degrees like the
   // slider, and its eyedropper samples the photo without the harmonizer, the
@@ -179,39 +209,47 @@ export function HarmonyPanel() {
     fieldLabel: string,
     sliderLabel: string,
     hue: number,
+    shownDeg: number,
     defaultDeg: number,
     update: (current: HarmonyParams, ucs: number) => HarmonyParams,
   ) => {
     const deg = ucsToRyb(hue) * 360;
     return h(
       Stack,
-      { key, gap: 1 },
+      { key, gap: 2 },
       h(ColourField, {
         label: fieldLabel,
         hue: deg,
         title: "Click to choose the hue; the eyedropper takes it from the image",
         toRgb: (hueDeg: number) => rybDegToSrgb(hueDeg),
-        fromRgb: (rgb) => ({ hue: rgbToRybDeg(rgb, deg), saturation: 100, lightness: 50 }),
+        fromRgb: (rgb) => {
+          if (!hasHue(rgb)) notify({ message: "That colour is too close to grey to have a hue, so the hue is unchanged.", tone: "info" });
+          return { hue: rgbToRybDeg(rgb, deg), saturation: 100, lightness: 50 };
+        },
         pick: { paramBag: PICK_BAG },
-        onChange: (v: { hue: number }) => apply(update(live(), rybToUcs((((v.hue % 360) + 360) % 360) / 360))),
+        onChange: (v: { hue: number }) => apply(update(live(), degToUcs(v.hue))),
         onCommit: () => commit(sliderLabel.toLowerCase()),
       }),
-      hueSlider(sliderLabel, hue, defaultDeg, update),
+      hueSlider(sliderLabel, shownDeg, defaultDeg, update),
     );
   };
 
   const anchorRow = isCustom
     ? null
-    : hueControl("anchor", "Anchor colour", "Anchor hue", p.anchorHue, DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }));
+    : hueControl("anchor", "Anchor", "Anchor hue", p.anchorHue, rotationOf(p), DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }));
 
   const customRows = isCustom
     ? [
-        slider("Nodes", p.customNodes, 2, MAX_NODES, 1, DEFAULT_PARAMS.customNodes, (current, v) => ({
-          ...current,
-          customNodes: Math.round(v),
-        })),
+        slider({
+          label: "Nodes",
+          value: p.customNodes,
+          range: [2, MAX_NODES],
+          step: 1,
+          defaultValue: DEFAULT_PARAMS.customNodes,
+          update: (current, v) => ({ ...current, customNodes: Math.round(v) }),
+        }),
         ...p.customHues.slice(0, p.customNodes).map((hue, i) =>
-          hueControl(`custom-${i}`, `Colour ${i + 1}`, `Hue ${i + 1}`, hue, DEFAULT_PARAMS.customHues[i] * 360, (current, ucs) => ({
+          hueControl(`custom-${i}`, `Colour ${i + 1}`, `Hue ${i + 1}`, hue, hueDegrees(hue), hueDegrees(DEFAULT_PARAMS.customHues[i]), (current, ucs) => ({
             ...current,
             customHues: current.customHues.map((v, k) => (k === i ? ucs : v)),
           })),
@@ -225,49 +263,79 @@ export function HarmonyPanel() {
         Row,
         { key: "swatches", gap: 6 },
         ...harmony.nodes.map((hue, i) => swatch(hue, `node-${i}`)),
-        h("span", { style: { fontSize: "10px", color: tokens.textMuted, marginLeft: "auto" } }, `${harmony.count} node${harmony.count === 1 ? "" : "s"}`),
+        h("span", { className: CLS.count }, `${harmony.count} node${harmony.count === 1 ? "" : "s"}`),
       );
 
   const effectSliders = [
-    slider("Pull strength", p.pullStrength, 0, 1, 0.01, DEFAULT_PARAMS.pullStrength, (c, v) => ({ ...c, pullStrength: v })),
-    slider("Pull width", p.pullWidth, 0.25, 4, 0.01, DEFAULT_PARAMS.pullWidth, (c, v) => ({ ...c, pullWidth: v })),
-    slider("Neutral protection", p.neutralProtection, 0, 1, 0.01, DEFAULT_PARAMS.neutralProtection, (c, v) => ({
-      ...c,
-      neutralProtection: v,
-    })),
-    slider("Smoothing", p.smoothing, 0, 2, 0.01, DEFAULT_PARAMS.smoothing, (c, v) => ({ ...c, smoothing: v })),
+    slider({
+      label: "Pull strength",
+      value: p.pullStrength,
+      range: RANGE.pullStrength,
+      step: 0.01,
+      defaultValue: DEFAULT_PARAMS.pullStrength,
+      update: (c, v) => ({ ...c, pullStrength: v }),
+    }),
+    slider({
+      label: "Pull width",
+      value: p.pullWidth,
+      range: RANGE.pullWidth,
+      step: 0.01,
+      defaultValue: DEFAULT_PARAMS.pullWidth,
+      update: (c, v) => ({ ...c, pullWidth: v }),
+    }),
+    slider({
+      label: "Neutrals",
+      history: "neutral protection",
+      value: p.neutralProtection,
+      range: RANGE.neutralProtection,
+      step: 0.01,
+      defaultValue: DEFAULT_PARAMS.neutralProtection,
+      update: (c, v) => ({ ...c, neutralProtection: v }),
+    }),
+    slider({
+      label: "Smoothing",
+      value: p.smoothing,
+      range: RANGE.smoothing,
+      step: 0.01,
+      defaultValue: DEFAULT_PARAMS.smoothing,
+      update: (c, v) => ({ ...c, smoothing: v }),
+    }),
   ];
 
+  // A Section, as Channel Mixer's groups are: a nested Panel insets its body,
+  // which left these tracks a few pixels wide in a narrow dock.
+  const [satLo, satHi] = RANGE.nodeSat;
   const saturation = h(
-    Panel,
-    { key: "saturation", title: "Saturation", defaultOpen: false },
+    Section,
+    { key: "saturation", title: "Saturation" },
     h(
       Stack,
-      { gap: 1 },
+      { gap: 2 },
       ...harmony.nodes.map((hue, i) =>
-        slider(
-          `Hue ${i + 1} saturation`,
-          Math.round(p.nodeSat[i] * 100),
-          0,
-          200,
-          1,
-          100,
-          (c, v) => ({ ...c, nodeSat: c.nodeSat.map((s, k) => (k === i ? v / 100 : s)) }),
-          satTrackCss(hue),
-        ),
+        slider({
+          label: `Node ${i + 1}`,
+          history: `node ${i + 1} saturation`,
+          value: p.nodeSat[i] * 100,
+          range: [satLo * 100, satHi * 100],
+          step: 1,
+          defaultValue: 100,
+          update: (c, v) => ({ ...c, nodeSat: c.nodeSat.map((s, k) => (k === i ? v / 100 : s)) }),
+          trackBackground: satTrackCss(hue),
+        }),
       ),
     ),
   );
 
+  // A mask's copy sits in the mask card, which insets its body already.
   return h(
     Stack,
-    { gap: 6, style: { padding: "6px 8px 8px" } },
+    { gap: 6, style: inMask ? undefined : { padding: 12 } },
     inMask ? null : h(HarmonyScope, { key: "scope" }),
     ruleRow,
     anchorRow,
     ...(customRows ?? []),
     swatchRow,
-    h("div", { key: "effect", style: { display: "flex", flexDirection: "column", gap: "1px" } }, ...effectSliders),
+    h(Stack, { key: "effect", gap: 2 }, ...effectSliders),
     saturation,
   );
 }

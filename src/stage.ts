@@ -222,7 +222,7 @@ const LABEL: Record<HarmonizeUniform, string> = {
   nodeSat: "node saturation",
   pullStrength: "pull strength",
   pullWidth: "pull width",
-  neutralProtection: "neutral color protection",
+  neutralProtection: "neutral protection",
   smoothing: "smoothing",
   nodes: "harmony nodes",
   nodeCount: "node count",
@@ -264,6 +264,7 @@ export function harmonizeStage(): ProcessingStageContribution {
     helpers: HELPERS,
     uniforms: harmonizeUniforms(),
     presetScope: "global",
+    dormantWhen: { pullStrength: 0, nodeSat: [1, 1, 1, 1] },
     // A mask's copy is gated like the stage, so an untouched mask is a no-op.
     mask: { maskable: true },
   };
@@ -352,6 +353,7 @@ export function smoothStage(): ProcessingStageContribution {
     uniforms: SMOOTH_INLINE_UNIFORMS,
     passes: [map, blur],
     presetScope: "global",
+    dormantWhen: { on: 0 },
     // A mask's copy runs its own map and blur with the mask's values, idle
     // while they are zero, as this stage's are.
     mask: { maskable: true },

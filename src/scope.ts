@@ -134,18 +134,33 @@ export function densityScale(diameterPx: number, samples: number): number {
   return (DENSITY_GAIN * diameterPx * diameterPx) / Math.max(1, samples);
 }
 
+/** How dense areas of the plot are shaded: lifted toward white, pressed
+ *  toward black, or whichever stands out from the theme's surface. */
+export type DensityShade = "theme" | "lighten" | "darken";
+export const DENSITY_SHADES: readonly DensityShade[] = ["theme", "lighten", "darken"];
+
+/** The value dense areas are lifted toward: 1 (white) or 0 (black). darktable
+ *  lifts toward white, which washes out on a light surface. */
+export function densityLiftTarget(shade: DensityShade, darkSurface: boolean): 0 | 1 {
+  if (shade === "lighten") return 1;
+  if (shade === "darken") return 0;
+  return darkSurface ? 1 : 0;
+}
+
 /** What a plotted density layer was built from. */
 export interface DensitySource {
   sample: ScopeSample;
   scale: ScopeScale;
   sizePx: number;
+  /** densityLiftTarget's value. */
+  lift: number;
 }
 
 /** Whether a built layer still shows `next`. Every capture is a new sample,
  *  and two frames of one photo share their count and size, so the sample's
  *  identity is what tells a new frame from a redraw. */
 export function sameDensity(built: DensitySource, next: DensitySource): boolean {
-  return built.sample === next.sample && built.scale === next.scale && built.sizePx === next.sizePx;
+  return built.sample === next.sample && built.scale === next.scale && built.sizePx === next.sizePx && built.lift === next.lift;
 }
 
 /** Bin count → 0..1 intensity, display-encoded like darktable's LUT. */

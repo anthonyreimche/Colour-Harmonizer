@@ -1,8 +1,8 @@
 {
   "name": "safelight-colour-harmony",
   "private": true,
-  "version": "1.2.0",
-  "description": "Colour Harmony extension for Safelight — a port of darktable's color harmonizer with an RYB vectorscope and harmony guides.",
+  "version": "1.2.1",
+  "description": "Colour Harmony extension for Safelight — pulls hues toward a harmony palette, with an RYB vectorscope and harmony guides.",
   "type": "module",
   "scripts": {
     "build": "vite build",

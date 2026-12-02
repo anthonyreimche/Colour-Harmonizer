@@ -15,10 +15,17 @@ export function rybDegToSrgb(deg: number): Rgb {
   return [r, g, b];
 }
 
+const jch = (rgb: Rgb) => linearSrgbToJch([srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])]);
+
+/** Whether a display sRGB colour is chromatic enough to carry a hue. */
+export function hasHue(rgb: Rgb): boolean {
+  return jch(rgb)[1] > MIN_CHROMA;
+}
+
 /** A display sRGB colour's hue as an RYB degree, read through UCS as the
  *  scope does. A neutral has none, so it keeps `fallback`. */
 export function rgbToRybDeg(rgb: Rgb, fallback: number): number {
-  const [, C, H] = linearSrgbToJch([srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])]);
+  const [, C, H] = jch(rgb);
   return C > MIN_CHROMA ? ucsToRyb(hueTurn(H)) * 360 : fallback;
 }
 

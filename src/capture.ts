@@ -11,6 +11,7 @@
 // vectorscope is; darktable's module reads its own pipeline input for the
 // histogram and picker — hue survives the tone transform closely enough.
 
+import { PICK_BAG } from "./colour";
 import { HUE_BINS } from "./harmony";
 import { api } from "./runtime";
 import type { DevelopParams, DevelopStoreState, StoreApi } from "./safelight";
@@ -154,4 +155,17 @@ export function startLiveSampler(): () => void {
     readback: readbackBitmap,
     publish: (sample) => store().getState().setSample(sample),
   });
+}
+
+/** A sample of the photo as the harmonizer receives it, for Infer: the scope's
+ *  is the render, which already holds the palette applied, so scoring it would
+ *  mostly confirm that palette. Null with no photo open or no renderer. */
+export async function unharmonizedSample(): Promise<ScopeSample | null> {
+  const a = api();
+  const state = a.stores.useDevelopStore.getState();
+  if (!state.photoId) return null;
+  const bitmap = await a.develop.captureFrame(state.previewParams ?? state.params, { paramBag: PICK_BAG });
+  const read = readbackBitmap(bitmap);
+  bitmap.close?.();
+  return read ? sampleFromRgba(read.data, read.width, read.height) : null;
 }

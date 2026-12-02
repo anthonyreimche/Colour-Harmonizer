@@ -7,13 +7,15 @@
 // scope's display settings.
 
 import { HarmonyPanel } from "./Panel";
-import { ALL_KEYS, EXT_ID, rederivePatch, resetPatch } from "./params";
+import { DEFAULT_PARAMS } from "./harmony";
+import { ALL_KEYS, EXT_ID, editPatch, rederivePatch } from "./params";
 import { api, initRuntime } from "./runtime";
 import type { DevelopStoreState, SafelightAPI } from "./safelight";
 import { DEFAULT_DIM } from "./scope";
 import { GUIDE_WIDTH_ORDER, SETTING } from "./ScopeView";
 import { allStages } from "./stage";
 import { initStore } from "./store";
+import { STYLESHEET_ID, harmonyCss } from "./styles";
 
 const PANEL_ID = `${EXT_ID}.panel`;
 
@@ -21,7 +23,7 @@ let unsubscribe: (() => void) | null = null;
 
 function reset(): void {
   const dev = api().stores.useDevelopStore.getState();
-  dev.setDynParams(resetPatch());
+  dev.setDynParams(editPatch(dev.paramBag, DEFAULT_PARAMS));
   void dev.commitEdit("Colour Harmony reset");
 }
 
@@ -32,6 +34,7 @@ export function activate(host: SafelightAPI): void {
   // At the defaults neither stage's block is entered and the smoothing
   // stage's keys are all zero, so an untouched photo renders unchanged.
   for (const stage of allStages()) host.registerProcessingStage(stage);
+  host.registerStylesheet({ id: STYLESHEET_ID, css: harmonyCss(host.ui.tokens) });
 
   host.registerPanel({
     id: PANEL_ID,
@@ -69,12 +72,24 @@ export function activate(host: SafelightAPI): void {
       {
         key: SETTING.dim,
         label: "Dim outside guides",
-        hint: "How much of the plot shows outside the harmony sectors (darktable: 0.7).",
+        hint: "How much of the plot shows outside the harmony sectors.",
         type: "number",
         default: DEFAULT_DIM,
         min: 0,
         max: 1,
         step: 0.05,
+      },
+      {
+        key: SETTING.densityShade,
+        label: "Density shading",
+        hint: "How the busiest parts of the plot stand out from the panel.",
+        type: "select",
+        default: "theme",
+        options: [
+          { value: "theme", label: "Follow the theme" },
+          { value: "lighten", label: "Lighten" },
+          { value: "darken", label: "Darken" },
+        ],
       },
     ],
   });
@@ -99,6 +114,7 @@ export function deactivate(): void {
   try {
     const host = api();
     for (const stage of allStages()) host.unregisterProcessingStage(stage.id);
+    host.unregisterStylesheet(STYLESHEET_ID);
   } catch {
     /* activate() never ran — nothing to tear down */
   }

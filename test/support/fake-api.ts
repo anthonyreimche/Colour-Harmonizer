@@ -7,13 +7,17 @@
 // function and its element tree walked.
 
 import type {
+  ActiveIdState,
+  AppSettings,
   DevelopStoreState,
+  NoticeOptions,
   PanelContribution,
   ParamScope,
   ProcessingStageContribution,
   SafelightAPI,
   SettingsContribution,
   SlotContribution,
+  StylesheetContribution,
   StateCreator,
   StoreApi,
 } from "../../src/safelight";
@@ -68,6 +72,9 @@ export const UI = {
   Stack: function Stack() {
     return null;
   },
+  Section: function Section() {
+    return null;
+  },
 };
 
 export interface Registered {
@@ -77,8 +84,20 @@ export interface Registered {
   settings: SettingsContribution[];
   unregisteredStages: string[];
   unregisteredSlots: string[];
+  stylesheets: StylesheetContribution[];
+  unregisteredStylesheets: string[];
   /** Every setDynParams patch, i.e. every write to the photo's bag. */
   patches: Record<string, unknown>[];
+}
+
+/** A frame captureFrame hands back: the pixels the stand-in OffscreenCanvas
+ *  reads back, and the options it was captured with. */
+export interface FakeFrame {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+  options?: { paramBag?: Record<string, unknown> };
+  close(): void;
 }
 
 export interface MaskState {
@@ -91,6 +110,15 @@ export interface Rig {
   develop: StoreApi<DevelopStoreState>;
   /** Commit labels in order; a mask's are prefixed "mask: ". */
   commits: string[];
+  /** Every notice shown, in order. */
+  notices: NoticeOptions[];
+  /** Each useEffect's dependency list, in call order. */
+  effects: unknown[][];
+  themeId: string;
+  colorOverrides: Record<string, Record<string, string>>;
+  /** What captureFrame renders for the options it is given; a blank 1×1 by
+   *  default, the host's "no renderer" frame. */
+  frame: (options?: { paramBag?: Record<string, unknown> }) => Omit<FakeFrame, "options" | "close">;
   /** Puts what renders from here on inside a mask holding `bag`, as the core's
    *  Masking panel does; returns the mask's store. */
   inMask(bag?: Record<string, unknown>): StoreApi<MaskState>;
@@ -104,9 +132,12 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     settings: [],
     unregisteredStages: [],
     unregisteredSlots: [],
+    stylesheets: [],
+    unregisteredStylesheets: [],
     patches: [],
   };
   const commits: string[] = [];
+  const notices: NoticeOptions[] = [];
   const develop = fakeStore<DevelopStoreState>({
     photoId: null,
     paramBag: bag,
@@ -135,6 +166,11 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     commit: (label) => void commits.push(`mask: ${label}`),
   });
 
+  const effects: unknown[][] = [];
+  const themeId = "theme-under-test";
+  const colorOverrides: Record<string, Record<string, string>> = {};
+  const theme = fakeStore<ActiveIdState>({ activeId: themeId });
+  const appSettings = fakeStore<AppSettings>({ colorOverrides });
   const values = new Map<string, unknown>();
   const api = {
     version: 1,
@@ -145,7 +181,10 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
         props: props ?? {},
         children,
       }),
-      useEffect: (effect: () => void) => void effect(),
+      useEffect: (effect: () => void, deps?: unknown[]) => {
+        effects.push(deps ?? []);
+        effect();
+      },
       useState: <T,>(init: T) => [init, () => undefined],
       useRef: <T,>(current: T) => ({ current }),
     },
@@ -155,16 +194,26 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     registerSlot: (c: SlotContribution) => void registered.slots.push(c),
     unregisterSlot: (id: string) => void registered.unregisteredSlots.push(id),
     registerSettings: (c: SettingsContribution) => void registered.settings.push(c),
+    registerStylesheet: (c: StylesheetContribution) => void registered.stylesheets.push(c),
+    unregisterStylesheet: (id: string) => void registered.unregisteredStylesheets.push(id),
     settings: {
       get: <T,>(key: string, fallback: T) => (values.has(key) ? (values.get(key) as T) : fallback),
       set: (key: string, value: unknown) => void values.set(key, value),
       onChange: () => () => undefined,
     },
     components: { Slider: UI.Slider, Panel: UI.Panel },
-    ui: { Button: UI.Button, Select: UI.Select, Row: UI.Row, Stack: UI.Stack, ColourField: UI.ColourField, tokens: { border: "#444", surface0: "surface-token", textMuted: "muted-token" } },
-    stores: { create: fakeStore, useDevelopStore: develop },
+    ui: { Button: UI.Button, Select: UI.Select, Row: UI.Row, Stack: UI.Stack, ColourField: UI.ColourField, Section: UI.Section, notify: (n: string | NoticeOptions) => {
+        notices.push(typeof n === "string" ? { message: n } : n);
+        return { update: () => undefined, close: () => undefined };
+      }, tokens: { border: "#444", surface0: "surface-token", textMuted: "muted-token", textPrimary: "primary-token", fontMono: "mono-token" } },
+    stores: { create: fakeStore, useDevelopStore: develop, useThemeStore: theme, useSettings: appSettings },
     develop: {
       useParamScope: () => (mask ? maskScope(mask) : photoScope),
+      captureFrame: async (_params: unknown, options?: { paramBag?: Record<string, unknown> }): Promise<FakeFrame> => ({
+        ...rig.frame(options),
+        options,
+        close: () => undefined,
+      }),
     },
   } as unknown as SafelightAPI;
 
@@ -172,5 +221,17 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     mask = fakeStore<MaskState>({ bag: maskBag });
     return mask;
   };
-  return { api, registered, develop, commits, inMask };
+  const rig: Rig = {
+    api,
+    registered,
+    develop,
+    commits,
+    notices,
+    effects,
+    themeId,
+    colorOverrides,
+    frame: () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) }),
+    inMask,
+  };
+  return rig;
 }

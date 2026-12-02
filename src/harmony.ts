@@ -201,11 +201,38 @@ export function rybToUcs(rybTurn: number): number {
   return lookup(LUT.inverse, rybTurn);
 }
 
+const signedTurn = (from: number, to: number) => {
+  const d = to - from;
+  return d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d;
+};
+
+/** The UCS hue that ucsToRyb maps onto `rybTurn`, solved on its segment of
+ *  the forward table, for a hue the person enters. The nodes keep darktable's
+ *  nearest-entry inverse (rybToUcs), which can land 0.6° away and would not
+ *  show back what was typed. */
+export function rybToUcsExact(rybTurn: number): number {
+  const target = wrapHue(rybTurn);
+  for (let i = 0; i < LUT_STEPS; i++) {
+    const from = LUT.forward[i];
+    const span = signedTurn(from, LUT.forward[(i + 1) % LUT_STEPS]);
+    if (span <= 0) continue;
+    const offset = signedTurn(from, target);
+    if (offset >= 0 && offset <= span) return wrapHue((i + offset / span) / LUT_STEPS);
+  }
+  return rybToUcs(target);
+}
+
 // ── Nodes and the pull ───────────────────────────────────────────────────────
+
+/** A UCS hue as whole RYB degrees, 0..359. */
+export function hueDegrees(ucs: number): number {
+  const deg = Math.round(ucsToRyb(ucs) * 360) % 360;
+  return deg < 0 ? deg + 360 : deg;
+}
 
 /** The anchor's integer RYB rotation, 0..359. */
 export function rotationOf(p: HarmonyParams): number {
-  return Math.round(ucsToRyb(p.anchorHue) * 360) % 360;
+  return hueDegrees(p.anchorHue);
 }
 
 export function harmonyNodes(p: HarmonyParams): HarmonyNodes {
@@ -219,17 +246,33 @@ export function harmonyNodes(p: HarmonyParams): HarmonyNodes {
   return { nodes, count: nodes.length };
 }
 
+const samePalette = (a: HarmonyParams, b: HarmonyParams) =>
+  a.anchorHue === b.anchorHue &&
+  a.customNodes === b.customNodes &&
+  a.customHues.length === b.customHues.length &&
+  a.customHues.every((hue, i) => hue === b.customHues[i]);
+
 /** Change the rule; entering custom from a predefined rule seeds the custom
  *  nodes from the rule's current nodes (darktable's
  *  _init_custom_nodes_from_rule), a single node doubled to reach the minimum
- *  of two. */
-export function switchRule(p: HarmonyParams, rule: number): HarmonyParams {
+ *  of two. When only the rule has changed since Custom was left as
+ *  `leftCustom` holds it, the custom nodes are kept instead, so cycling
+ *  through the rules and back loses nothing. */
+export function switchRule(p: HarmonyParams, rule: number, leftCustom: HarmonyParams | null = null): HarmonyParams {
   if (rule !== CUSTOM_RULE || p.rule === CUSTOM_RULE) return { ...p, rule };
+  if (leftCustom && samePalette(p, leftCustom)) return { ...p, rule };
   const { nodes, count } = harmonyNodes(p);
   const customHues = [...p.customHues];
   for (let i = 0; i < count && i < MAX_NODES; i++) customHues[i] = nodes[i];
   if (count < 2) customHues[1] = customHues[0];
   return { ...p, rule, customHues, customNodes: clamp(count, 2, MAX_NODES) };
+}
+
+/** switchRule's `leftCustom` once `prev` has become `next`: the params as
+ *  Custom was left, until Custom is entered again. */
+export function leftCustomAfter(prev: HarmonyParams, next: HarmonyParams, held: HarmonyParams | null): HarmonyParams | null {
+  if (next.rule === CUSTOM_RULE) return null;
+  return prev.rule === CUSTOM_RULE ? next : held;
 }
 
 export interface HueShift {

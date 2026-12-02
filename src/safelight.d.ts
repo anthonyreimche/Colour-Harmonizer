@@ -101,6 +101,10 @@ export interface ProcessingStageContribution {
    *  mask's values, blended by its coverage; a stage with passes runs its own
    *  per mask (Safelight 3.1.0, process version 2 photos). */
   mask?: { maskable: true };
+  /** Uniform values at which the stage changes nothing: while they all hold
+   *  (vectors element by element), it stays out of the compiled program, and
+   *  a mask copy is judged by the mask's values (Safelight 3.2.1). */
+  dormantWhen?: Readonly<Record<string, number | number[] | boolean>>;
 }
 
 export interface PanelContribution {
@@ -272,6 +276,20 @@ export interface ColourFieldProps {
     title?: string;
 }
 
+export type NoticeTone = "info" | "success" | "warning" | "error";
+
+export interface NoticeOptions {
+    message: string;
+    /** info and success go by themselves; warning and error stay until
+     *  dismissed. */
+    tone?: NoticeTone;
+}
+
+export interface NoticeHandle {
+    update(next: Partial<NoticeOptions>): void;
+    close(): void;
+}
+
 export interface UiKit {
   Button: ComponentType<ButtonProps>;
   Select: ComponentType<SelectProps>;
@@ -281,7 +299,25 @@ export interface UiKit {
    *  it, and an eyedropper that takes the colour of the photo where it is
    *  clicked. Needs Safelight 3.2.8. */
   ColourField(props: ColourFieldProps): import("react").JSX.Element;
+  Section: ComponentType<SectionProps>;
+  /** A bar in the app's bottom stack under the extension's name, with a ×
+   *  to dismiss. Needs Safelight 3.2.8. */
+  notify(notice: string | NoticeOptions): NoticeHandle;
   tokens: Readonly<Record<string, string>>;
+}
+
+export interface SectionProps {
+  title: ReactNode;
+  /** Optional control rendered at the right of the section header. */
+  right?: ReactNode;
+  children?: ReactNode;
+}
+
+export interface StylesheetContribution {
+  /** Globally unique, e.g. "my-ext.controls". */
+  id: string;
+  /** Plain CSS. */
+  css: string;
 }
 
 export interface PickerIconProps {
@@ -300,6 +336,8 @@ export interface SafelightAPI {
   registerSlot(c: SlotContribution): void;
   unregisterSlot(id: string): void;
   registerSettings(c: SettingsContribution): void;
+  registerStylesheet(c: StylesheetContribution): void;
+  unregisterStylesheet(id: string): void;
   settings: {
     get<T>(key: string, fallback: T): T;
     set(key: string, value: unknown): void;
@@ -314,9 +352,13 @@ export interface SafelightAPI {
   stores: {
     create<T>(init: StateCreator<T>): StoreApi<T>;
     useDevelopStore: StoreApi<DevelopStoreState>;
+    useThemeStore: StoreApi<ActiveIdState>;
+    useSettings: StoreApi<AppSettings>;
   };
   develop: {
-    captureFrame(params: DevelopParams): Promise<ImageBitmap>;
+    /** `paramBag` is merged over the photo's extension-stage params for this
+     *  capture only. */
+    captureFrame(params: DevelopParams, options?: { asShown?: boolean; paramBag?: Record<string, unknown> }): Promise<ImageBitmap>;
     /** Hold the canvas's pick-drag tool (an eyedropper or on-image target
      *  tool), or with null let go of it. While it's held, a press on the image
      *  calls `tool.onPress` with the point in the canvas's pixels at once;
@@ -336,4 +378,15 @@ export interface SafelightAPI {
 export interface ExtensionModule {
   activate(api: SafelightAPI): void;
   deactivate?(): void;
+}
+
+/** The active theme's id. */
+export interface ActiveIdState {
+  activeId: string;
+}
+
+/** The slice of the app's Preferences read here: per-theme colour overrides,
+ *  theme id to CSS custom property to value. */
+export interface AppSettings {
+  colorOverrides: Record<string, Record<string, string>>;
 }
