@@ -6,6 +6,7 @@
 // so a component that holds no React hooks of its own can be called as a
 // function and its element tree walked.
 
+import { gradients } from "./gradients";
 import type {
   ActiveIdState,
   AppSettings,
@@ -202,7 +203,7 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
       onChange: () => () => undefined,
     },
     components: { Slider: UI.Slider, Panel: UI.Panel },
-    ui: { Button: UI.Button, Select: UI.Select, Row: UI.Row, Stack: UI.Stack, ColourField: UI.ColourField, Section: UI.Section, notify: (n: string | NoticeOptions) => {
+    ui: { Button: UI.Button, Select: UI.Select, Row: UI.Row, Stack: UI.Stack, ColourField: UI.ColourField, Section: UI.Section, gradients, notify: (n: string | NoticeOptions) => {
         notices.push(typeof n === "string" ? { message: n } : n);
         return { update: () => undefined, close: () => undefined };
       }, tokens: { border: "#444", surface0: "surface-token", textMuted: "muted-token", textPrimary: "primary-token", fontMono: "mono-token" } },

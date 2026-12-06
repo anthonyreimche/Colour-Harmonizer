@@ -1,7 +1,7 @@
 {
   "name": "safelight-colour-harmony",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Colour Harmony extension for Safelight — pulls hues toward a harmony palette, with an RYB vectorscope and harmony guides.",
   "type": "module",
   "scripts": {

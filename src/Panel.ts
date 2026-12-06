@@ -38,13 +38,7 @@ const css = (rgb: readonly number[]) =>
 let hueTrack: string | null = null;
 /** The anchor and custom hue sliders' track: the RYB wheel in degrees. */
 function hueTrackCss(): string {
-  if (hueTrack) return hueTrack;
-  const stops: string[] = [];
-  for (let i = 0; i <= HUE_STOPS; i++) {
-    const t = i / HUE_STOPS;
-    stops.push(`${css(rybDegToSrgb(t * 360))} ${(t * 100).toFixed(2)}%`);
-  }
-  hueTrack = `linear-gradient(to right, ${stops.join(", ")})`;
+  hueTrack ??= api().ui.gradients.sample((t) => rybDegToSrgb(t * 360), HUE_STOPS + 1);
   return hueTrack;
 }
 
@@ -57,13 +51,10 @@ function satTrackCss(hue: number): string {
   if (cached) return cached;
   const edge = findMaxChroma(hue);
   const swatch = edge * SWATCH_FRACTION;
-  const stops: string[] = [];
-  for (let i = 0; i <= SAT_STOPS; i++) {
-    const s = i / SAT_STOPS;
+  const track = api().ui.gradients.sample((s) => {
     const chroma = s <= 0.5 ? s * 2 * swatch : swatch + (s - 0.5) * 2 * (edge - swatch);
-    stops.push(`${css(swatchColor(hue, chroma))} ${(s * 100).toFixed(2)}%`);
-  }
-  const track = `linear-gradient(to right, ${stops.join(", ")})`;
+    return swatchColor(hue, chroma);
+  }, SAT_STOPS + 1);
   satTracks.set(key, track);
   return track;
 }

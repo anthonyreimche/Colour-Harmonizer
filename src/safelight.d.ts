@@ -290,6 +290,72 @@ export interface NoticeHandle {
     close(): void;
 }
 
+
+/** An extension's colour model: hue in degrees, saturation and lightness in
+ *  percent, to display sRGB 0 to 1. ColourField takes the same function. */
+export type TrackColourModel = (hue: number, saturation: number, lightness: number) => Rgb;
+
+export interface HueTrackOptions {
+  /** Percent, 0 to 100. Default 100. */
+  saturation?: number;
+  /** Percent, 0 to 100. Default 50. */
+  lightness?: number;
+  /** The hue at the track's left end, in degrees. Default 0. */
+  from?: number;
+  /** The hue at the track's right end, in degrees. Default 360. */
+  to?: number;
+  /** How many colours the track is drawn from, ends included. Default 13. */
+  stops?: number;
+  /** Default: HSL. */
+  toRgb?: TrackColourModel;
+}
+
+export interface SaturationTrackOptions {
+  /** Percent, 0 to 100. Default 50. */
+  lightness?: number;
+  /** The colour at the left end in place of the model's saturation 0, such
+   *  as a dark grey; the track blends from it to the full hue. */
+  neutral?: Rgb;
+  /** How many colours the track is drawn from, ends included. Default 11. */
+  stops?: number;
+  /** Default: HSL. */
+  toRgb?: TrackColourModel;
+}
+
+export interface LightnessTrackOptions {
+  /** Percent, 0 to 100. Default 100. */
+  saturation?: number;
+  /** How many colours the track is drawn from, ends included. Default 11. */
+  stops?: number;
+  /** Default: HSL. */
+  toRgb?: TrackColourModel;
+}
+
+/** A colour on a track: evenly spaced among its neighbours, or `at` a place
+ *  along it, 0 to 1. */
+export type TrackStop = Rgb | {
+  colour: Rgb;
+  at: number;
+};
+
+/** CSS `linear-gradient`s for slider tracks, drawn as core's own colour bars
+ *  draw them. Needs Safelight 3.2.10. */
+export interface TrackGradients {
+  /** The hue wheel, left to right, at one saturation and lightness. */
+  hue(options?: HueTrackOptions): string;
+  /** One hue from no saturation to full. `hue` in degrees. */
+  saturation(hue: number, options?: SaturationTrackOptions): string;
+  /** One hue from black, through the colour, to white. `hue` in degrees. */
+  lightness(hue: number, options?: LightnessTrackOptions): string;
+  /** `colour(t)` for t from 0 at the left to 1 at the right, at `stops`
+   *  evenly spaced places (default 13), for a track a single model can't draw. */
+  sample(colour: (t: number) => Rgb, stops?: number): string;
+  /** The colours given, left to right. */
+  stops(colours: readonly TrackStop[]): string;
+  /** Each colour a hard-edged band of equal width, left to right. */
+  bands(colours: readonly Rgb[]): string;
+}
+
 export interface UiKit {
   Button: ComponentType<ButtonProps>;
   Select: ComponentType<SelectProps>;
@@ -300,6 +366,8 @@ export interface UiKit {
    *  clicked. Needs Safelight 3.2.8. */
   ColourField(props: ColourFieldProps): import("react").JSX.Element;
   Section: ComponentType<SectionProps>;
+  /** Colour tracks for a Slider's `trackBackground`. Needs Safelight 3.2.10. */
+  gradients: TrackGradients;
   /** A bar in the app's bottom stack under the extension's name, with a ×
    *  to dismiss. Needs Safelight 3.2.8. */
   notify(notice: string | NoticeOptions): NoticeHandle;

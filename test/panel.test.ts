@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rybDegToSrgb, PICK_BAG } from "../src/colour";
 import { sampleFromRgba } from "../src/capture";
-import { CUSTOM_RULE, DEFAULT_PARAMS, harmonyNodes, hueDegrees, inferHarmony, rotationOf, rybToUcsExact, ucsToRyb, type HarmonyParams } from "../src/harmony";
+import { CUSTOM_RULE, DEFAULT_PARAMS, findMaxChroma, harmonyNodes, hueDegrees, inferHarmony, rotationOf, rybToUcsExact, swatchColor, ucsToRyb, type HarmonyParams } from "../src/harmony";
 import { HarmonyPanel } from "../src/Panel";
 import { ALL_KEYS, KEY, PARAM_KEYS, deriveAll, heldValue, readParams } from "../src/params";
 import { initRuntime } from "../src/runtime";
@@ -461,5 +461,48 @@ describe("HarmonyPanel in a mask", () => {
     for (const s of ofType(tree, UI.Select)) (s.props as unknown as SelectProps).onChange("6");
     expect(rig.registered.patches).toEqual([]);
     expect(rig.develop.getState().paramBag).toEqual({});
+  });
+});
+
+describe("slider tracks", () => {
+  const byte = (v: number) => Math.round(v * 255);
+  const colours = (css: string) =>
+    [...css.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
+  const withTrack = (tree: FakeElement[]) =>
+    ofType(tree, UI.Slider).map(sliderProps).filter((s) => s.trackBackground !== undefined);
+
+  /** The tracks as the panel drew them before they came from api.ui.gradients. */
+  const legacyHue = () => Array.from({ length: 25 }, (_, i) => rybDegToSrgb((i / 24) * 360).map(byte));
+  const legacySaturation = (hue: number) => {
+    const edge = findMaxChroma(hue);
+    const swatch = edge * 0.85;
+    return Array.from({ length: 9 }, (_, i) => {
+      const s = i / 8;
+      const chroma = s <= 0.5 ? s * 2 * swatch : swatch + (s - 0.5) * 2 * (edge - swatch);
+      return swatchColor(hue, chroma).map(byte);
+    });
+  };
+
+  it("draws the anchor hue track as the RYB wheel through api.ui.gradients.sample", () => {
+    const rig = fakeApi(deriveAll(DEFAULT_PARAMS));
+    const hue = withTrack(mount(rig))[0];
+    expect(hue.trackBackground).toBe(rig.api.ui.gradients.sample((t) => rybDegToSrgb(t * 360), 25));
+    expect(colours(hue.trackBackground!)).toEqual(legacyHue());
+  });
+
+  it("draws each node's saturation track from the grey to the swatch chroma to the gamut edge", () => {
+    const rig = fakeApi(deriveAll(CUSTOM_THREE));
+    const tree = mount(rig);
+    const nodes = harmonyNodes(readParams(deriveAll(CUSTOM_THREE))).nodes;
+    nodes.forEach((hue, i) => {
+      const track = slider(tree, `Node ${i + 1}`).trackBackground!;
+      expect(colours(track), `node ${i + 1}`).toEqual(legacySaturation(hue));
+    });
+  });
+
+  it("gives the custom rule's hue sliders the same wheel", () => {
+    const tracks = withTrack(mount(fakeApi(deriveAll(CUSTOM_THREE)))).filter((s) => /^Hue/.test(s.label));
+    expect(tracks).toHaveLength(3);
+    for (const s of tracks) expect(colours(s.trackBackground!)).toEqual(legacyHue());
   });
 });
