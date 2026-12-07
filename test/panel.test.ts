@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rybDegToSrgb, PICK_BAG } from "../src/colour";
 import { sampleFromRgba } from "../src/capture";
-import { CUSTOM_RULE, DEFAULT_PARAMS, findMaxChroma, harmonyNodes, hueDegrees, inferHarmony, rotationOf, rybToUcsExact, swatchColor, ucsToRyb, type HarmonyParams } from "../src/harmony";
+import { CUSTOM_RULE, DEFAULT_PARAMS, RULES, findMaxChroma, harmonyNodes, hueDegrees, inferHarmony, rotationOf, rybToUcsExact, swatchColor, ucsToRyb, type HarmonyParams } from "../src/harmony";
 import { HarmonyPanel } from "../src/Panel";
 import { ALL_KEYS, KEY, PARAM_KEYS, deriveAll, heldValue, readParams } from "../src/params";
 import { initRuntime } from "../src/runtime";
@@ -75,6 +75,15 @@ describe("HarmonyPanel in the dock", () => {
   it("shows the stored hue in RYB degrees, as the slider beside it does", () => {
     const tree = mount(fakeApi(deriveAll({ ...DEFAULT_PARAMS, anchorHue: 0.3 })));
     expect(Math.abs(field(tree, "Anchor").hue - slider(tree, "Anchor hue").value)).toBeLessThanOrEqual(0.5);
+  });
+
+  it("names the new rule as the rule step's detail", () => {
+    const rig = fakeApi(deriveAll(DEFAULT_PARAMS));
+    const tree = mount(rig);
+    const select = ofType(tree, UI.Select)[0].props as unknown as SelectProps;
+    select.onChange("6");
+    expect(rig.commits).toEqual(["Colour Harmony rule"]);
+    expect(rig.details).toEqual(["Triad"]);
   });
 
   it("shows each hue slider's value and reset value in whole degrees, on its 1° step", () => {
@@ -226,6 +235,7 @@ describe("HarmonyPanel in the dock", () => {
       const next = readParams(rig.develop.getState().paramBag);
       expect({ rule: next.rule, anchor: next.anchorHue }).toEqual(expected);
       expect(rig.commits).toEqual(["Colour Harmony infer"]);
+      expect(rig.details).toEqual([`${RULES[next.rule].label} · anchor ${rotationOf(next)}°`]);
     });
 
     it("adds no step when the inferred rule and rotation are the ones already set", async () => {
@@ -253,6 +263,7 @@ describe("HarmonyPanel in the dock", () => {
     expect(next.customHues[1]).toBeCloseTo(rybToUcsExact(210 / 360), 9);
     expect(next.customHues[0]).toBe(CUSTOM_THREE.customHues[0]);
     expect(rig.commits).toEqual(["Colour Harmony hue 2"]);
+    expect(rig.details).toEqual(["Hue 2 210°"]);
   });
 
   it("writes the anchor field to anchorHue", () => {
@@ -262,6 +273,7 @@ describe("HarmonyPanel in the dock", () => {
     f.onCommit?.();
     expect(readParams(rig.develop.getState().paramBag).anchorHue).toBeCloseTo(rybToUcsExact(0.25), 9);
     expect(rig.commits).toEqual(["Colour Harmony anchor hue"]);
+    expect(rig.details).toEqual([`Anchor hue ${rotationOf(readParams(rig.develop.getState().paramBag))}°`]);
   });
 
   it("writes every param on a first drag, so a preset carries the whole harmony, and commits on release", () => {

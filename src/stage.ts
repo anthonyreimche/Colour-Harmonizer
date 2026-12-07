@@ -34,8 +34,8 @@
 // The constants are formatted from ucs.ts / harmony.ts, so the shader and the
 // CPU reference cannot drift apart.
 
-import { DEFAULT_PARAMS, MAX_NODES, harmonyNodes } from "./harmony";
-import { HARMONIZE_ID, HARMONIZE_UNIFORMS, SMOOTH_ID, type HarmonizeUniform } from "./params";
+import { DEFAULT_PARAMS, MAX_NODES, RULES, harmonyNodes } from "./harmony";
+import { HARMONIZE_ID, HARMONIZE_UNIFORMS, SMOOTH_ID, computedValues, type HarmonizeUniform } from "./params";
 import type { ProcessingStageContribution, StagePass, UniformDeclaration } from "./safelight";
 import {
   D65_XY,
@@ -214,6 +214,14 @@ const RANGE: Partial<Record<HarmonizeUniform, UniformDeclaration["range"]>> = {
   smoothing: { min: 0, max: 2, step: 0.01 },
 };
 
+const DISPLAY: Partial<Record<HarmonizeUniform, UniformDeclaration["display"]>> = {
+  rule: { options: RULES.map((r) => r.label) },
+  nodeSat: { scale: 100, decimals: 0 },
+};
+
+/** Worked out from the panel's keys on every edit, never an edit themselves. */
+const MIRRORED: ReadonlySet<HarmonizeUniform> = new Set(["nodes", "nodeCount"]);
+
 const LABEL: Record<HarmonizeUniform, string> = {
   rule: "harmony rule",
   anchorHue: "anchor hue",
@@ -251,6 +259,8 @@ function harmonizeUniforms(): UniformDeclaration[] {
     default: defaults[key],
     range: RANGE[key],
     label: LABEL[key],
+    ...(DISPLAY[key] ? { display: DISPLAY[key] } : {}),
+    ...(MIRRORED.has(key) ? { computed: true } : {}),
   }));
 }
 
@@ -267,6 +277,7 @@ export function harmonizeStage(): ProcessingStageContribution {
     dormantWhen: { pullStrength: 0, nodeSat: [1, 1, 1, 1] },
     // A mask's copy is gated like the stage, so an untouched mask is a no-op.
     mask: { maskable: true },
+    computeUniforms: ({ paramBag }) => computedValues(HARMONIZE_ID, paramBag),
   };
 }
 
@@ -318,8 +329,10 @@ const zero = (key: string, glslType: "float" | "vec4"): UniformDeclaration => ({
   key,
   glslType,
   default: glslType === "vec4" ? [0, 0, 0, 0] : 0,
+  computed: true,
 });
 
+// Every key here is a mirror of the harmonize stage's values (params.ts deriveAll).
 // A pass program declares only its own uniforms (they are namespaced under the
 // stage's key set), so each pass lists exactly what its GLSL reads.
 const MAP_UNIFORMS: UniformDeclaration[] = [
@@ -357,6 +370,7 @@ export function smoothStage(): ProcessingStageContribution {
     // A mask's copy runs its own map and blur with the mask's values, idle
     // while they are zero, as this stage's are.
     mask: { maskable: true },
+    computeUniforms: ({ paramBag }) => computedValues(SMOOTH_ID, paramBag),
   };
 }
 

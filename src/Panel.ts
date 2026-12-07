@@ -94,7 +94,7 @@ export function HarmonyPanel() {
     const patch = editPatch(scope.getParams(), next);
     if (Object.keys(patch).length > 0) scope.setParams(patch);
   };
-  const commit = (what: string) => scope.commit(`Colour Harmony ${what}`);
+  const commit = (what: string, detail?: string) => scope.commit(`Colour Harmony ${what}`, detail ? { detail } : undefined);
 
   interface SliderSpec {
     label: string;
@@ -107,9 +107,11 @@ export function HarmonyPanel() {
     defaultValue: number;
     update: (current: HarmonyParams, v: number) => HarmonyParams;
     trackBackground?: string;
+    /** What the step did, for a value the History row can't show as the slider does. */
+    detail?: (current: HarmonyParams) => string;
   }
 
-  const slider = ({ label, history, value, range: [min, max], step, defaultValue, update, trackBackground }: SliderSpec) =>
+  const slider = ({ label, history, value, range: [min, max], step, defaultValue, update, trackBackground, detail }: SliderSpec) =>
     h(Slider, {
       key: label,
       label,
@@ -120,7 +122,7 @@ export function HarmonyPanel() {
       defaultValue,
       trackBackground,
       onChange: (v: number) => apply(update(live(), onStep(v, step, min, max))),
-      onCommit: () => commit((history ?? label).toLowerCase()),
+      onCommit: () => commit((history ?? label).toLowerCase(), detail?.(live())),
     });
 
   const swatch = (hue: number, key: string) =>
@@ -146,7 +148,7 @@ export function HarmonyPanel() {
     const next = { ...current, rule: r.rule, anchorHue: r.anchor };
     if (next.rule === current.rule && rotationOf(next) === rotationOf(current)) return;
     apply(next);
-    commit("infer");
+    commit("infer", `${RULES[next.rule].label} · anchor ${rotationOf(next)}°`);
   };
 
   const ruleRow = h(
@@ -161,7 +163,7 @@ export function HarmonyPanel() {
         options: RULES.map((r) => ({ value: String(r.id), label: r.label })),
         onChange: (v: string) => {
           apply(changeRule(live(), Number(v)));
-          commit("rule");
+          commit("rule", RULES[Number(v)].label);
         },
       }),
     ),
@@ -180,8 +182,15 @@ export function HarmonyPanel() {
         ),
   );
 
-  const hueSlider = (label: string, shownDeg: number, defaultDeg: number, update: (current: HarmonyParams, ucs: number) => HarmonyParams) =>
+  const hueSlider = (
+    label: string,
+    shownDeg: number,
+    defaultDeg: number,
+    update: (current: HarmonyParams, ucs: number) => HarmonyParams,
+    degOf: (current: HarmonyParams) => number,
+  ) =>
     slider({
+      detail: (current) => `${label} ${degOf(current)}°`,
       label,
       value: shownDeg,
       range: [0, 360],
@@ -203,6 +212,7 @@ export function HarmonyPanel() {
     shownDeg: number,
     defaultDeg: number,
     update: (current: HarmonyParams, ucs: number) => HarmonyParams,
+    degOf: (current: HarmonyParams) => number,
   ) => {
     const deg = ucsToRyb(hue) * 360;
     return h(
@@ -219,15 +229,15 @@ export function HarmonyPanel() {
         },
         pick: { paramBag: PICK_BAG },
         onChange: (v: { hue: number }) => apply(update(live(), degToUcs(v.hue))),
-        onCommit: () => commit(sliderLabel.toLowerCase()),
+        onCommit: () => commit(sliderLabel.toLowerCase(), `${sliderLabel} ${degOf(live())}°`),
       }),
-      hueSlider(sliderLabel, shownDeg, defaultDeg, update),
+      hueSlider(sliderLabel, shownDeg, defaultDeg, update, degOf),
     );
   };
 
   const anchorRow = isCustom
     ? null
-    : hueControl("anchor", "Anchor", "Anchor hue", p.anchorHue, rotationOf(p), DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }));
+    : hueControl("anchor", "Anchor", "Anchor hue", p.anchorHue, rotationOf(p), DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }), rotationOf);
 
   const customRows = isCustom
     ? [
@@ -243,7 +253,7 @@ export function HarmonyPanel() {
           hueControl(`custom-${i}`, `Colour ${i + 1}`, `Hue ${i + 1}`, hue, hueDegrees(hue), hueDegrees(DEFAULT_PARAMS.customHues[i]), (current, ucs) => ({
             ...current,
             customHues: current.customHues.map((v, k) => (k === i ? ucs : v)),
-          })),
+          }), (current) => hueDegrees(current.customHues[i])),
         ),
       ]
     : null;

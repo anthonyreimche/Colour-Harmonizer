@@ -176,6 +176,17 @@ export function deriveAll(p: HarmonyParams): Patch {
   return out;
 }
 
+/** The stage's computed uniforms worked out from the user's keys in `bag`, by
+ *  uniform key: what an export draws for a photo never opened in Develop. */
+export function computedValues(stageId: string, bag: Bag): Patch {
+  const prefix = `${stageId}.`;
+  const out: Patch = {};
+  const computed = stageId === HARMONIZE_ID ? [KEY.nodes, KEY.nodeCount] : Object.values(SMOOTH_KEY);
+  const derived = deriveAll(readParams(bag));
+  for (const key of computed) out[key.slice(prefix.length)] = derived[key];
+  return out;
+}
+
 /** What a stage binds for a key the bag doesn't hold: its registered default,
  *  which is the defaults' derivation (the stages declare them so). */
 const AT_REST: Readonly<Patch> = deriveAll(DEFAULT_PARAMS);

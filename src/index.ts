@@ -24,7 +24,7 @@ let unsubscribe: (() => void) | null = null;
 function reset(): void {
   const dev = api().stores.useDevelopStore.getState();
   dev.setDynParams(editPatch(dev.paramBag, DEFAULT_PARAMS));
-  void dev.commitEdit("Colour Harmony reset");
+  void dev.commitEdit("Colour Harmony reset", { detail: "All settings" });
 }
 
 export function activate(host: SafelightAPI): void {

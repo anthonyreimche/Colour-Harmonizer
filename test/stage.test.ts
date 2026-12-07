@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOM_RULE,
   DEFAULT_PARAMS,
+  RULES,
   applyCorrection,
   harmonyNodes,
   pixelCorrection,
@@ -75,6 +76,13 @@ describe("harmonize stage", () => {
     expect(byKey.customHues.glslType).toBe("vec4");
   });
 
+  it("shows the rule by name, the node saturations as the sliders do, and flags the derived nodes computed", () => {
+    const byKey = Object.fromEntries(stage.uniforms.map((u) => [u.key, u]));
+    expect(byKey.rule.display).toEqual({ options: RULES.map((r) => r.label) });
+    expect(byKey.nodeSat.display).toEqual({ scale: 100, decimals: 0 });
+    expect(stage.uniforms.filter((u) => u.computed).map((u) => u.key)).toEqual(["nodes", "nodeCount"]);
+  });
+
   it("runs again inside masks", () => {
     expect(stage.mask).toEqual({ maskable: true });
   });
@@ -118,6 +126,11 @@ describe("smooth stage", () => {
       expect(u.default).toEqual(u.glslType === "vec4" ? [0, 0, 0, 0] : 0);
     }
     expect(inlineKeys).toEqual(["pullStrength", "neutralProtection", "on"]);
+  });
+
+  it("declares every key computed: the stage's values are mirrors of the harmonize stage's, never edits", () => {
+    const all = [...stage.uniforms, ...(stage.passes ?? []).flatMap((p) => p.uniforms ?? [])];
+    expect(all.filter((u) => u.computed !== true)).toEqual([]);
   });
 
   it("runs again inside masks, passes and all", () => {
@@ -250,5 +263,42 @@ describe("allStages", () => {
       const keys = [...s.uniforms, ...(s.passes ?? []).flatMap((p) => p.uniforms ?? [])].map((u) => u.key);
       for (const key of keys) expect(s.helpers ?? "").not.toMatch(new RegExp(`\\b${key}\\b`));
     }
+  });
+});
+
+describe("computed keys for a photo that was never opened in Develop", () => {
+  const input = (paramBag: Record<string, unknown>) => ({
+    photo: { id: "p" } as never,
+    paramBag,
+    sourceSize: { width: 6000, height: 4000 },
+    readSourceSample: async () => null,
+  });
+  const user = {
+    [`${HARMONIZE_ID}.rule`]: 3,
+    [`${HARMONIZE_ID}.anchorHue`]: 0.2,
+    [`${HARMONIZE_ID}.pullStrength`]: 0.8,
+    [`${HARMONIZE_ID}.pullWidth`]: 2,
+    [`${HARMONIZE_ID}.smoothing`]: 0.5,
+  };
+
+  it("derives the harmony nodes from the user's keys alone", async () => {
+    const out = await harmonizeStage().computeUniforms?.(input(user));
+    expect(Object.keys(out ?? {}).sort()).toEqual(["nodeCount", "nodes"]);
+    expect(out?.nodeCount).toBeGreaterThan(0);
+  });
+
+  it("derives every smoothing key, each one the stage declares computed", async () => {
+    const stage = smoothStage();
+    const out = await stage.computeUniforms?.(input(user));
+    const computed = [...stage.uniforms, ...(stage.passes ?? []).flatMap((p) => p.uniforms ?? [])].filter((u) => u.computed).map((u) => u.key);
+    expect(Object.keys(out ?? {}).sort()).toEqual([...new Set(computed)].sort());
+    expect(out?.on).toBe(1);
+    expect(out?.pullStrength).toBe(0.8);
+  });
+
+  it("derives the smoothing as at rest when nothing is smoothed", async () => {
+    const out = await smoothStage().computeUniforms?.(input({}));
+    expect(out?.on).toBe(0);
+    expect(out?.nodeCount).toBe(0);
   });
 });

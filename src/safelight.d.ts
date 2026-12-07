@@ -33,7 +33,7 @@ export interface DevelopStoreState {
    *  the "frame changed" signal. */
   histogram: object | null;
   setDynParams(patch: Record<string, unknown>): void;
-  commitEdit(label: string): Promise<void>;
+  commitEdit(label: string, options?: CommitOptions): Promise<void>;
 }
 
 /** A point on the canvas, in its pixels, from its top-left corner. */
@@ -62,6 +62,21 @@ export interface UniformDeclaration {
   default: number | number[] | boolean;
   range?: { min: number; max: number; step?: number };
   label?: string;
+  /** Worked out from the stage's other values, never an edit (3.2.0). */
+  computed?: boolean;
+  /** How the value reads in History, shortcut readouts and `slu` when its
+   *  control shows it in other units than the stage stores (3.2.10). */
+  display?: ParamDisplay;
+}
+
+/** A stored value as its control shows it: shown = stored x scale + offset (3.2.10). */
+export interface ParamDisplay {
+  scale?: number;
+  offset?: number;
+  unit?: string;
+  decimals?: number;
+  /** Names for a value that picks one of a few choices: `options[n]` names a stored n. */
+  options?: string[];
 }
 
 export interface StagePass {
@@ -105,6 +120,20 @@ export interface ProcessingStageContribution {
    *  (vectors element by element), it stays out of the compiled program, and
    *  a mask copy is judged by the mask's values (Safelight 3.2.1). */
   dormantWhen?: Readonly<Record<string, number | number[] | boolean>>;
+  /** Works out the stage's computed uniforms for a photo an export draws that
+   *  was never opened in Develop (Safelight 3.2.10). */
+  computeUniforms?(input: ComputeUniformsInput): Record<string, number | number[] | boolean> | null | undefined;
+}
+
+/** What a stage's computeUniforms is handed for one photo (3.2.10). */
+export interface ComputeUniformsInput {
+  paramBag: Readonly<Record<string, unknown>>;
+}
+
+/** A commit's options (3.2.10). */
+export interface CommitOptions {
+  /** What the step did, as the control shows it: History shows it beside the label. */
+  detail?: string;
 }
 
 export interface PanelContribution {
@@ -135,7 +164,7 @@ export interface ParamScope {
   /** The stored values by qualified key, without defaults. */
   getParams(): Readonly<Record<string, unknown>>;
   setParams(patch: Record<string, unknown>): void;
-  commit(label: string): void;
+  commit(label: string, options?: CommitOptions): void;
 }
 
 export interface SlotContribution {

@@ -111,6 +111,8 @@ export interface Rig {
   develop: StoreApi<DevelopStoreState>;
   /** Commit labels in order; a mask's are prefixed "mask: ". */
   commits: string[];
+  /** The detail each commit gave, in step with `commits`. */
+  details: (string | undefined)[];
   /** Every notice shown, in order. */
   notices: NoticeOptions[];
   /** Each useEffect's dependency list, in call order. */
@@ -138,6 +140,7 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     patches: [],
   };
   const commits: string[] = [];
+  const details: (string | undefined)[] = [];
   const notices: NoticeOptions[] = [];
   const develop = fakeStore<DevelopStoreState>({
     photoId: null,
@@ -148,7 +151,10 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
       registered.patches.push(patch);
       develop.setState((s) => ({ paramBag: { ...s.paramBag, ...patch } }));
     },
-    commitEdit: async (label: string) => void commits.push(label),
+    commitEdit: async (label: string, options) => {
+      commits.push(label);
+      details.push(options?.detail);
+    },
   } as Partial<DevelopStoreState> as DevelopStoreState);
 
   const photoScope: ParamScope = {
@@ -156,7 +162,7 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     getParam: (key) => develop.getState().paramBag[key],
     getParams: () => develop.getState().paramBag,
     setParams: (patch) => develop.getState().setDynParams(patch),
-    commit: (label) => void develop.getState().commitEdit(label),
+    commit: (label, options) => void develop.getState().commitEdit(label, options),
   };
   let mask: StoreApi<MaskState> | null = null;
   const maskScope = (m: StoreApi<MaskState>): ParamScope => ({
@@ -227,6 +233,7 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     registered,
     develop,
     commits,
+    details,
     notices,
     effects,
     themeId,
