@@ -82,6 +82,10 @@ the plot shows outside the guides, and the density shading: whether the
 busiest parts of the plot lighten or darken (by default they lighten on a dark
 theme and darken on a light one).
 
+## Languages
+
+From 1.3.0, on Safelight 3.2.11 or newer, the panel, the scope and Preferences ▸ Colour Harmony follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. History's step names stay in English, because they are saved with the edit.
+
 ## How it runs
 
 Two stages in SafeLight's scene-linear phase:
@@ -151,7 +155,7 @@ nearest-node rule flips there, and the GPU's hue is good to about 0.1°.
 Install from the SafeLight **Extensions** window, or load this folder via
 Developer Tools ▸ Extensions during development. A **Colour Harmony** panel
 appears in Develop (right dock). Build from source with `npm install && npm run
-build` (outputs `dist/index.js`). Needs SafeLight 3.2.8 or later.
+build` (outputs `dist/index.js`). Needs Safelight 3.2.11 or later.
 
 ## Licence & credits
 

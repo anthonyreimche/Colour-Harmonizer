@@ -81,6 +81,7 @@ export function HarmonyPanel() {
   const { Slider } = api().components;
   const { Button, Select, Row, Stack, Section, ColourField, notify, tokens } = api().ui;
   const scope = api().develop.useParamScope();
+  const t = api().i18n.useT();
   const inMask = scope.maskId !== null;
   const sample = store()((s) => s.sample);
 
@@ -98,6 +99,9 @@ export function HarmonyPanel() {
 
   interface SliderSpec {
     label: string;
+    /** The label as shown, where it is built from a number; defaults to the
+     *  label in the language in use. */
+    shown?: string;
     /** The History step's name after "Colour Harmony", where the label alone
      *  doesn't say what changed. Defaults to the label. */
     history?: string;
@@ -111,10 +115,10 @@ export function HarmonyPanel() {
     detail?: (current: HarmonyParams) => string;
   }
 
-  const slider = ({ label, history, value, range: [min, max], step, defaultValue, update, trackBackground, detail }: SliderSpec) =>
+  const slider = ({ label, shown, history, value, range: [min, max], step, defaultValue, update, trackBackground, detail }: SliderSpec) =>
     h(Slider, {
       key: label,
-      label,
+      label: shown ?? t(label),
       value: onStep(value, step, min, max),
       min,
       max,
@@ -159,8 +163,8 @@ export function HarmonyPanel() {
       { style: { flex: "1 1 auto", minWidth: 0 } },
       h(Select, {
         value: String(p.rule),
-        ariaLabel: "Harmony rule",
-        options: RULES.map((r) => ({ value: String(r.id), label: r.label })),
+        ariaLabel: t("Harmony rule"),
+        options: RULES.map((r) => ({ value: String(r.id), label: t(r.label) })),
         onChange: (v: string) => {
           apply(changeRule(live(), Number(v)));
           commit("rule", RULES[Number(v)].label);
@@ -174,16 +178,18 @@ export function HarmonyPanel() {
           {
             size: "sm",
             disabled: !sample,
-            title:
+            title: t(
               "Infer from the image: score every rule and anchor against the image's hue distribution and pick the palette it already covers best",
+            ),
             onClick: infer,
           },
-          "Infer",
+          t("Infer"),
         ),
   );
 
   const hueSlider = (
     label: string,
+    shown: string,
     shownDeg: number,
     defaultDeg: number,
     update: (current: HarmonyParams, ucs: number) => HarmonyParams,
@@ -192,6 +198,7 @@ export function HarmonyPanel() {
     slider({
       detail: (current) => `${label} ${degOf(current)}°`,
       label,
+      shown,
       value: shownDeg,
       range: [0, 360],
       step: HUE_STEP_DEG,
@@ -208,6 +215,7 @@ export function HarmonyPanel() {
     key: string,
     fieldLabel: string,
     sliderLabel: string,
+    sliderShown: string,
     hue: number,
     shownDeg: number,
     defaultDeg: number,
@@ -221,23 +229,23 @@ export function HarmonyPanel() {
       h(ColourField, {
         label: fieldLabel,
         hue: deg,
-        title: "Click to choose the hue; the eyedropper takes it from the image",
+        title: t("Click to choose the hue; the eyedropper takes it from the image"),
         toRgb: (hueDeg: number) => rybDegToSrgb(hueDeg),
         fromRgb: (rgb) => {
-          if (!hasHue(rgb)) notify({ message: "That colour is too close to grey to have a hue, so the hue is unchanged.", tone: "info" });
+          if (!hasHue(rgb)) notify({ message: t("That colour is too close to grey to have a hue, so the hue is unchanged."), tone: "info" });
           return { hue: rgbToRybDeg(rgb, deg), saturation: 100, lightness: 50 };
         },
         pick: { paramBag: PICK_BAG },
         onChange: (v: { hue: number }) => apply(update(live(), degToUcs(v.hue))),
         onCommit: () => commit(sliderLabel.toLowerCase(), `${sliderLabel} ${degOf(live())}°`),
       }),
-      hueSlider(sliderLabel, shownDeg, defaultDeg, update, degOf),
+      hueSlider(sliderLabel, sliderShown, shownDeg, defaultDeg, update, degOf),
     );
   };
 
   const anchorRow = isCustom
     ? null
-    : hueControl("anchor", "Anchor", "Anchor hue", p.anchorHue, rotationOf(p), DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }), rotationOf);
+    : hueControl("anchor", t("Anchor"), "Anchor hue", t("Anchor hue"), p.anchorHue, rotationOf(p), DEFAULT_ANCHOR_DEG, (current, ucs) => ({ ...current, anchorHue: ucs }), rotationOf);
 
   const customRows = isCustom
     ? [
@@ -250,7 +258,7 @@ export function HarmonyPanel() {
           update: (current, v) => ({ ...current, customNodes: Math.round(v) }),
         }),
         ...p.customHues.slice(0, p.customNodes).map((hue, i) =>
-          hueControl(`custom-${i}`, `Colour ${i + 1}`, `Hue ${i + 1}`, hue, hueDegrees(hue), hueDegrees(DEFAULT_PARAMS.customHues[i]), (current, ucs) => ({
+          hueControl(`custom-${i}`, t("Colour {number}", { number: i + 1 }), `Hue ${i + 1}`, t("Hue {number}", { number: i + 1 }), hue, hueDegrees(hue), hueDegrees(DEFAULT_PARAMS.customHues[i]), (current, ucs) => ({
             ...current,
             customHues: current.customHues.map((v, k) => (k === i ? ucs : v)),
           }), (current) => hueDegrees(current.customHues[i])),
@@ -264,7 +272,7 @@ export function HarmonyPanel() {
         Row,
         { key: "swatches", gap: 6 },
         ...harmony.nodes.map((hue, i) => swatch(hue, `node-${i}`)),
-        h("span", { className: CLS.count }, `${harmony.count} node${harmony.count === 1 ? "" : "s"}`),
+        h("span", { className: CLS.count }, t("{count} nodes", { count: harmony.count })),
       );
 
   const effectSliders = [
@@ -308,13 +316,14 @@ export function HarmonyPanel() {
   const [satLo, satHi] = RANGE.nodeSat;
   const saturation = h(
     Section,
-    { key: "saturation", title: "Saturation" },
+    { key: "saturation", title: t("Saturation") },
     h(
       Stack,
       { gap: 2 },
       ...harmony.nodes.map((hue, i) =>
         slider({
           label: `Node ${i + 1}`,
+          shown: t("Node {number}", { number: i + 1 }),
           history: `node ${i + 1} saturation`,
           value: p.nodeSat[i] * 100,
           range: [satLo * 100, satHi * 100],

@@ -6,6 +6,7 @@
 // so a component that holds no React hooks of its own can be called as a
 // function and its element tree walked.
 
+import en from "../../locales/en.json";
 import { gradients } from "./gradients";
 import type {
   ActiveIdState,
@@ -125,9 +126,38 @@ export interface Rig {
   /** Puts what renders from here on inside a mask holding `bag`, as the core's
    *  Masking panel does; returns the mask's store. */
   inMask(bag?: Record<string, unknown>): StoreApi<MaskState>;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
 }
 
-export function fakeApi(bag: Record<string, unknown> = {}): Rig {
+/** A locale file's message: text, or plural forms picked by `count`. */
+export type Message = string | Readonly<{ other: string } & Partial<Record<string, string>>>;
+
+/** Fills `{name}` placeholders and picks a plural form the way core does. */
+function format(message: Message, values: Readonly<Record<string, string | number>> | undefined, language: string): string {
+  const count = values?.count;
+  const text =
+    typeof message === "string"
+      ? message
+      : typeof count === "number"
+        ? (message[`=${count}`] ?? message[new Intl.PluralRules(language).select(count)] ?? message.other)
+        : message.other;
+  return text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
+}
+
+/** `language` and `messages` stand in for the interface's language and the
+ *  extension's locale file for it; a key it lacks falls back to en.json, then
+ *  to the key. */
+export function fakeApi(
+  bag: Record<string, unknown> = {},
+  { language = "en", messages = {} as Readonly<Record<string, Message>> } = {},
+): Rig {
+  const asked = new Set<string>();
+  const english: Readonly<Record<string, Message>> = en;
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return format(messages[key] ?? english[key] ?? key, values, language);
+  };
   const registered: Registered = {
     stages: [],
     panels: [],
@@ -203,6 +233,13 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     registerSettings: (c: SettingsContribution) => void registered.settings.push(c),
     registerStylesheet: (c: StylesheetContribution) => void registered.stylesheets.push(c),
     unregisterStylesheet: (id: string) => void registered.unregisteredStylesheets.push(id),
+    i18n: {
+      t,
+      useT: () => t,
+      language: () => language,
+      useLanguage: () => language,
+      onChange: () => () => undefined,
+    },
     settings: {
       get: <T,>(key: string, fallback: T) => (values.has(key) ? (values.get(key) as T) : fallback),
       set: (key: string, value: unknown) => void values.set(key, value),
@@ -240,6 +277,7 @@ export function fakeApi(bag: Record<string, unknown> = {}): Rig {
     colorOverrides,
     frame: () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) }),
     inMask,
+    asked,
   };
   return rig;
 }

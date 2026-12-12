@@ -1,12 +1,15 @@
 {
   "id": "colour-harmony",
   "name": "Colour Harmony",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Pull hues toward a harmony palette (complementary, triad, split complementary, custom…) in a perceptual UCS space, with an RYB vectorscope showing the harmony guides over the live render.",
   "author": "Anthony Reimche",
   "main": "dist/index.js",
   "license": "GPL-3.0-or-later",
   "categories": ["Develop", "Color"],
   "keywords": ["colour-harmony", "color-harmony", "harmonizer", "vectorscope", "ryb", "complementary", "triad", "palette", "grading", "ucs"],
-  "minAppVersion": "3.2.10"
+  "minAppVersion": "3.2.11",
+  "languages": {
+    "available": ["en", "fr", "de", "zh-Hans", "zh-Hant"]
+  }
 }

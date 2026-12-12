@@ -204,13 +204,14 @@ export function wheelParams(
   return { ...p, anchorHue: rybToUcsExact(rotation / 360) };
 }
 
-/** The text under the plot: the rotation and the rule, or for Custom each
- *  node's hue, as its Hue slider shows it. Four hues and the rule's name would
- *  run onto a second line in a narrow dock, and the rule Select under the
- *  scope already says Custom. */
-export function readoutText(p: HarmonyParams): string {
+/** The text under the plot: the rotation and the rule, `name` giving the
+ *  rule's name as shown, or for Custom each node's hue, as its Hue slider
+ *  shows it. Four hues and the rule's name would run onto a second line in a
+ *  narrow dock, and the rule Select under the scope already says Custom. */
+export function readoutText(p: HarmonyParams, name: (rule: string) => string = (rule) => rule): string {
   if (p.rule === CUSTOM_RULE) return p.customHues.slice(0, p.customNodes).map((hue) => `${hueDegrees(hue)}°`).join(" ");
-  return `${rotationOf(p)}° ${RULES[p.rule]?.label ?? ""}`;
+  const rule = RULES[p.rule];
+  return `${rotationOf(p)}° ${rule ? name(rule.label) : ""}`;
 }
 
 /** The History step a wheel gesture makes. */
@@ -252,6 +253,7 @@ export function gestureCommitter(commit: (label: string) => void, delayMs: numbe
 export function HarmonyScope() {
   const { useEffect, useRef, useState } = api().react;
   const dev = api().stores.useDevelopStore;
+  const t = api().i18n.useT();
   const sample = store()((s) => s.sample);
   const paramBag = dev((s) => s.paramBag);
   const themeId = api().stores.useThemeStore((s) => s.activeId);
@@ -389,7 +391,7 @@ export function HarmonyScope() {
     }
   }, [sample, paramBag, size, prefsEpoch, themeId, colorOverrides]);
 
-  const readout = readoutText(readParams(paramBag));
+  const readout = readoutText(readParams(paramBag), t);
   const style: CSSProperties = {
     width: size,
     height: size,
@@ -401,7 +403,7 @@ export function HarmonyScope() {
   return h(
     "div",
     { ref: wrapRef, style: { width: "100%" } },
-    h("canvas", { ref: canvasRef, style, title: HINT }),
+    h("canvas", { ref: canvasRef, style, title: t(HINT) }),
     h("div", { className: CLS.readout, title: readout }, readout),
   );
 }

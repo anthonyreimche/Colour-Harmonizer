@@ -1,0 +1,6 @@
+{
+  "{count} nodes": {
+    "one": "{count} node",
+    "other": "{count} nodes"
+  }
+}
